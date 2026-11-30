@@ -2,7 +2,9 @@
 # Push writable workspace sibling repos to their remotes in dependency order
 # (dependencies before dependents). Skips mir (read-only reference).
 #
-# Usage (from workbench root, host or container):
+# Runs on the host: push credentials live there, not in the agent container.
+#
+# Usage (from workbench root):
 #   ./scripts/push
 set -euo pipefail
 

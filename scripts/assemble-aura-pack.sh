@@ -6,14 +6,15 @@
 #   catalogs/                 <- aura-engine/lab-pack/catalogs
 #   demo-project/             <- aura-engine/lab-pack/demo-project (never overwritten)
 #
-# Runs in the imp-lab service (Cargo + Bun); on the host it re-execs itself there.
-# Then start Imp Lab with IMP_LAB_EXTENSIONS=<dest>/extensions.json.
+# Runs in the imp-lab service (Cargo + Bun); from the host or the agent container it
+# re-execs itself there. Then start Imp Lab with IMP_LAB_EXTENSIONS=<dest>/extensions.json.
 #
 # Usage: scripts/assemble-aura-pack.sh [dest] (default: <workbench>/.aura-pack)
 set -euo pipefail
 # shellcheck source=lib/paths.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/paths.sh"
-if [[ ! -f /.dockerenv ]]; then
+if [[ "${AURA_SERVICE:-}" != imp-lab ]]; then
+  in_agent "$0" "$@"
   exec "$WORKBENCH_ROOT/scripts/run" imp-lab bash /workspaces/aura-workbench/scripts/assemble-aura-pack.sh "$@"
 fi
 

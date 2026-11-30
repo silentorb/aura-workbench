@@ -1,38 +1,53 @@
 #!/usr/bin/env bash
-# Run a command in a Compose service of this workbench — the agent entrypoint.
-#   scripts/run [-C <dir>] <service> <cmd...>
-#   scripts/run -C ../some-repo <service> <cmd...>   # like git -C: host path, any form
-# Host: starts the service if needed (never recreates), then execs with the working
-# directory mapped from <dir> (default $PWD): ~/dev/<repo>/... -> /workspaces/<repo>/...
-# Inside a container: runs the command in place (cd <dir> first when given).
+# Run a command in the agent container or in an inner Compose service.
+#   scripts/run [-C <dir>] agent <cmd...>     # in the agent container itself (Bun, git, …)
+#   scripts/run [-C <dir>] <service> <cmd...> # in an inner service (docker/compose.yml)
+# -C works like git -C; host paths ~/dev/<repo>/... map to /workspaces/<repo>/...
+# Without -C, `agent` runs in $PWD and a service in its own working_dir.
+# On the host this re-execs inside the agent container (starting it if needed). Inner
+# services are started if needed (never recreated).
 set -euo pipefail
 # shellcheck source=lib/paths.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/paths.sh"
 
-dir="$PWD"
+dir=""
 if [[ "${1:-}" == "-C" ]]; then
   dir="$(cd "$2" && pwd)"
   shift 2
 fi
+if ! in_agent_container; then
+  cdir="$(to_container_path "${dir:-$PWD}")"
+  [[ -z "$dir" || -n "$cdir" ]] || { echo "-C $dir is outside $DEV_ROOT" >&2; exit 2; }
+  exec "${WORKBENCH_ROOT}/scripts/agent" exec ${cdir:+-w "$cdir"} \
+    bash "${CONTAINER_ROOT}/aura-workbench/scripts/run" ${dir:+-C "$cdir"} "$@"
+fi
+[[ -n "$dir" ]] && cd "$dir"
+
 if [[ $# -lt 2 ]]; then
-  echo "usage: $(basename "$0") [-C <dir>] <service> <cmd...>" >&2
+  echo "usage: $(basename "$0") [-C <dir>] <agent|service> <cmd...>" >&2
   exit 2
 fi
 service="$1"
 shift
 
-if [[ -f /.dockerenv ]]; then
-  cd "$dir"
+if [[ "$service" == agent ]]; then
   exec "$@"
 fi
 
-compose=(docker compose -p "$COMPOSE_PROJECT" -f "$COMPOSE_FILE")
+compose=(docker-compose -p "$COMPOSE_PROJECT" -f "$COMPOSE_FILE")
+case "$service" in imp-lab | editor-windows) ensure_engine_image ;; esac
 "${compose[@]}" up -d --no-recreate "$service" >/dev/null 2>&1 \
   || "${compose[@]}" up -d --no-recreate "$service"
 
-workdir=()
-case "$dir/" in
-  "$DEV_ROOT"/*) workdir=(-w "${CONTAINER_ROOT}/${dir#"$DEV_ROOT"/}") ;;
-esac
+# Pass the git identity through (annotated tags / commits from scripts in a service).
+git_env=()
+for pair in GIT_AUTHOR_NAME:user.name GIT_AUTHOR_EMAIL:user.email \
+  GIT_COMMITTER_NAME:user.name GIT_COMMITTER_EMAIL:user.email; do
+  name="${pair%%:*}"
+  value="${!name:-$(git config --get "${pair#*:}" 2>/dev/null || true)}"
+  [[ -n "$value" ]] && git_env+=(-e "${name}=${value}")
+done
 
-exec "${compose[@]}" exec -T "${workdir[@]}" "$service" bash -lc "$(printf '%q ' "$@")"
+workdir=()
+[[ -n "$dir" ]] && workdir=(-w "$dir")
+exec "${compose[@]}" exec -T "${git_env[@]}" "${workdir[@]}" "$service" bash -lc "$(printf '%q ' "$@")"

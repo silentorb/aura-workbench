@@ -1,0 +1,84 @@
+# Inner stack: run by the agent container's own rootless Podman (Podman-in-Podman) via
+# scripts/compose (docker-compose v2 on its API socket). The WSL host runs only the agent
+# container (scripts/agent); everything here is nested under it.
+#
+# Paths are agent-container paths: sibling repos are at /workspaces/<repo>, so ../../<repo>
+# from this file. Sibling-relative paths (aura-engine's ../imp-rs Cargo deps, aura-editor's
+# ../imp-lab) resolve the same on the host, in the agent, and in these services.
+# Inner containers default to userns=keep-id (docker/agent/containers.conf): their uid
+# 1000 (vscode) is you, so files they write to the repos stay yours.
+#
+# imp-lab and editor-windows build FROM the engine image. The classic builder on the
+# Podman API has no additional_contexts, so scripts/compose, scripts/run and the Windows
+# build script build engine first (ensure_engine_image in scripts/lib/paths.sh).
+# Local overrides: docker/.env (template: docker/.env.example).
+name: aura-workbench
+
+x-repo-volumes: &repo-volumes
+  - ${WORKBENCH_REPO:-..}:/workspaces/aura-workbench
+  - ${AURA_ENGINE_REPO:-../../aura-engine}:/workspaces/aura-engine
+  - ${AURA_EDITOR_REPO:-../../aura-editor}:/workspaces/aura-editor
+  - ${IMP_RS_REPO:-../../imp-rs}:/workspaces/imp-rs
+  - ${IMP_SPEC_REPO:-../../imp-spec}:/workspaces/imp-spec
+  - ${IMP_LAB_REPO:-../../imp-lab}:/workspaces/imp-lab
+  - ${IMP_TS_REPO:-../../imp-ts}:/workspaces/imp-ts
+  - ${IMP_GRAPH_VIEW_REPO:-../../imp-graph-view}:/workspaces/imp-graph-view
+  # imp_mir (Mir sync fabric) lives in tome-rust-server; aura-engine path-deps it.
+  - ${TOME_RUST_SERVER_REPO:-../../tome-rust-server}:/workspaces/tome-rust-server
+  - ${MIR_REPO:-../../mir}:/workspaces/mir:ro
+
+services:
+  # Engine build/test (Rust + ALSA). Base image for imp-lab and editor-windows.
+  engine:
+    image: localhost/aura-workbench-engine:local
+    build:
+      context: engine
+    volumes: *repo-volumes
+    user: vscode
+    working_dir: /workspaces/aura-engine
+    command: sleep infinity
+
+  # Imp Lab desktop host (Dockerfile owned by imp-lab; Bun + WebKitGTK). Also builds/tests
+  # aura-editor and assembles the Aura pack.
+  imp-lab:
+    image: localhost/imp-lab:local
+    build:
+      context: ${IMP_LAB_REPO:-../../imp-lab}
+      dockerfile: docker/Dockerfile
+      args:
+        BASE_IMAGE: localhost/aura-workbench-engine:local
+    volumes: *repo-volumes
+    environment:
+      AURA_SERVICE: imp-lab
+    user: vscode
+    working_dir: /workspaces/imp-lab
+    command: sleep infinity
+    # Vite dev server for `bun run tauri dev`; scripts/agent forwards it to the host.
+    ports:
+      - "1420:1420"
+
+  # On-demand Windows MSVC cross-compile (profile `windows`; use
+  # scripts/run-imp-lab-windows-build.sh). Same mounts as above plus /out, which is the
+  # agent's /win-out when scripts/agent mounted AURA_EDITOR_WIN_OUT, else .win-out/.
+  editor-windows:
+    profiles: ["windows"]
+    image: localhost/aura-workbench-editor-windows:local
+    build:
+      context: editor-windows
+      args:
+        BASE_IMAGE: localhost/aura-workbench-engine:local
+    volumes:
+      - ${WORKBENCH_REPO:-..}:/workspaces/aura-workbench
+      - ${AURA_ENGINE_REPO:-../../aura-engine}:/workspaces/aura-engine
+      - ${AURA_EDITOR_REPO:-../../aura-editor}:/workspaces/aura-editor
+      - ${IMP_RS_REPO:-../../imp-rs}:/workspaces/imp-rs
+      - ${IMP_SPEC_REPO:-../../imp-spec}:/workspaces/imp-spec
+      - ${IMP_LAB_REPO:-../../imp-lab}:/workspaces/imp-lab
+      - ${IMP_TS_REPO:-../../imp-ts}:/workspaces/imp-ts
+      - ${IMP_GRAPH_VIEW_REPO:-../../imp-graph-view}:/workspaces/imp-graph-view
+      - ${TOME_RUST_SERVER_REPO:-../../tome-rust-server}:/workspaces/tome-rust-server
+      - ${MIR_REPO:-../../mir}:/workspaces/mir:ro
+      - ${AURA_EDITOR_WIN_OUT_MOUNT:-../.win-out}:/out
+    user: vscode
+    working_dir: /workspaces/imp-lab
+    command: sleep infinity

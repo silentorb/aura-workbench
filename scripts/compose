@@ -1,15 +1,29 @@
 #!/usr/bin/env bash
-# docker compose against this workbench's stack (same project name as Dev Containers,
-# so host commands and an attached IDE share one stack).
+# docker-compose (v2, on the nested Podman API socket) against the inner stack
+# (docker/compose.yml) under the agent container. From the host it re-execs inside it.
 #   scripts/compose ps | logs <svc> | build [svc] | up -d <svc> | config
-#   scripts/compose rebuild <svc...>   build + recreate (reopen Cursor if attached to it)
+#   scripts/compose rebuild <svc...>   build + recreate
+# build / rebuild / up / run build the engine base image first when needed; a bare
+# `build` rebuilds engine before the images derived from it.
 set -euo pipefail
 # shellcheck source=lib/paths.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/paths.sh"
-compose=(docker compose -p "$COMPOSE_PROJECT" -f "$COMPOSE_FILE")
-if [[ "${1:-}" == "rebuild" ]]; then
-  shift
-  "${compose[@]}" build "$@"
-  exec "${compose[@]}" up -d --force-recreate "$@"
-fi
+in_agent "$0" "$@"
+compose=(docker-compose -p "$COMPOSE_PROJECT" -f "$COMPOSE_FILE")
+case "${1:-}" in
+  build)
+    if [[ $# -eq 1 ]]; then
+      "${compose[@]}" build engine
+      exec "${compose[@]}" --profile '*' build
+    fi
+    ensure_engine_image
+    ;;
+  rebuild)
+    shift
+    ensure_engine_image
+    "${compose[@]}" build "$@"
+    exec "${compose[@]}" up -d --force-recreate "$@"
+    ;;
+  up | run) ensure_engine_image ;;
+esac
 exec "${compose[@]}" "$@"

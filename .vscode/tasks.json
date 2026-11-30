@@ -6,20 +6,25 @@
       "type": "shell",
       "command": "bash \"${workspaceFolder}/scripts/run-imp-lab-windows-build.sh\"",
       "options": {
-        "cwd": "${workspaceFolder}",
-        "env": { "LOCAL_WORKSPACE_FOLDER": "${localWorkspaceFolder}" }
+        "cwd": "${workspaceFolder}"
       },
       "group": "build",
-      "problemMatcher": ["$rustc"],
-      "detail": "Cross-compile portable imp-lab.exe plus the Aura pack via editor-windows into AURA_EDITOR_WIN_OUT. Works on the WSL host or attached in the Dev Container."
+      "problemMatcher": [
+        "$rustc"
+      ],
+      "detail": "Cross-compile portable imp-lab.exe plus the Aura pack via editor-windows (in the agent container) into AURA_EDITOR_WIN_OUT."
     },
     {
       "label": "Assemble Aura pack (Linux)",
       "type": "shell",
       "command": "bash \"${workspaceFolder}/scripts/assemble-aura-pack.sh\"",
-      "options": { "cwd": "${workspaceFolder}" },
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
       "group": "build",
-      "problemMatcher": ["$rustc"],
+      "problemMatcher": [
+        "$rustc"
+      ],
       "detail": "Build the aura-engine pack cdylibs and the aura-editor UI library in the imp-lab service and assemble the Aura pack into .aura-pack/."
     }
   ]

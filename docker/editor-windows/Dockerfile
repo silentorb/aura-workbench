@@ -1,7 +1,7 @@
-# Derives from the workbench engine image (Rust + ALSA).
-# Compose declares this via build.additional_contexts so `docker compose build` can
-# build engine + this service safely (same pattern as the imp-lab image).
-ARG BASE_IMAGE=aura-workbench-engine:local
+# Derives from the workbench engine image (Rust + ALSA), like the imp-lab image.
+# scripts/compose and scripts/run-imp-lab-windows-build.sh build engine first
+# (ensure_engine_image); the classic builder on the Podman API has no additional_contexts.
+ARG BASE_IMAGE=localhost/aura-workbench-engine:local
 FROM ${BASE_IMAGE}
 
 # clang/llvm for cargo-xwin (clang-cl + lld-link); ninja for cmake-rs crates.
